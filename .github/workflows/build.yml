@@ -17,6 +17,8 @@ jobs:
           pip install buildozer cython==0.29.36 setuptools==69.5.1 wheel packaging
       - name: Build APK
         run: |
+          sudo mkdir -p /usr/local/lib/android/sdk/tools/bin
+          sudo ln -sf /usr/local/lib/android/sdk/cmdline-tools/latest/bin/* /usr/local/lib/android/sdk/tools/bin/
           sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True\nandroid.skip_update = True\nandroid.api = 33\nandroid.minapi = 21\nandroid.ndk = 25b\nandroid.sdk_path = \/usr\/local\/lib\/android\/sdk/' buildozer.spec
           buildozer -v android debug
       - name: Upload APK
