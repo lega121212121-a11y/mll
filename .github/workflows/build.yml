@@ -9,8 +9,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build APK
         run: |
+          if [ -d "/home/user/.buildozer" ]; then ln -sfn /home/user/.buildozer /github/home/.buildozer; fi
           sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True/' buildozer.spec
           sed -i 's/warn_on_root = 1/warn_on_root = 0/' buildozer.spec
+          mkdir -p /github/home/.buildozer/android/platform
+          echo "y" | buildozer -v android debug || true
+          yes | /github/home/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --sdk_root=/github/home/.buildozer/android/platform/android-sdk "build-tools;34.0.0"
           echo "y" | buildozer -v android debug
       - name: Upload APK
         uses: actions/upload-artifact@v4
