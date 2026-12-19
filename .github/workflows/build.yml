@@ -3,21 +3,109 @@ on: [push]
 jobs:
   build:
     runs-on: ubuntu-22.04
-    container:
-      image: kivy/buildozer:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build APK
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Briefcase
         run: |
-          if [ -d "/home/user/.buildozer" ]; then ln -sfn /home/user/.buildozer /github/home/.buildozer; fi
-          sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True\nandroid.api = 35\nandroid.minapi = 21/' buildozer.spec
-          sed -i 's/warn_on_root = 1/warn_on_root = 0/' buildozer.spec
-          mkdir -p /github/home/.buildozer/android/platform
-          echo "y" | buildozer android debug > build.log 2>&1 || true
-          yes | /github/home/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --sdk_root=/github/home/.buildozer/android/platform/android-sdk "build-tools;35.0.0" "platforms;android-35"
-          (echo "y" | buildozer android debug > build.log 2>&1) || (tail -n 40 build.log; exit 1)
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk
+          pip install briefcase
+      - name: Create and Build Android App
+        run: |
+          mkdir -p melodies_app/src/melodies_app
+          cat << 'EOF' > melodies_app/pyproject.toml
+          [build-system]
+          requires = ["briefcase"]
+
+          [tool.briefcase]
+          project_name = "Melodies Antivirus"
+          bundle = "org.melodies"
+          version = "1.0.0"
+          url = "https://melodies.local"
+          license = "MIT"
+          author = "Melodies Team"
+          author_email = "admin@melodies.local"
+
+          [tool.briefcase.app.melodies_app]
+          formal_name = "Melodies Antivirus"
+          description = "Mobile Antivirus Scanner"
+          sources = ["src/melodies_app"]
+          requires = ["toga-android"]
+          EOF
+
+          cat << 'EOF' > melodies_app/src/melodies_app/__init__.py
+          EOF
+
+          cat << 'EOF' > melodies_app/src/melodies_app/__main__.py
+          from melodies_app.app import main
+          if __name__ == "__main__":
+              main().main_loop()
+          EOF
+
+          cat << 'EOF' > melodies_app/src/melodies_app/app.py
+          import os, hashlib, toga
+          from toga.style import Pack
+          from toga.style.pack import COLUMN
+
+          LOCAL_VIRUS_DB = {
+              "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f": "EICAR-Test-File (Тестовый вирус)",
+              "131f95c51cc819465fa1797f6ccacf9d494aaaff46fa3eac73ae63ffbdfd8267": "EICAR-Test-File-Alternative"
+          }
+
+          class MelodiesAntivirus(toga.App):
+              def startup(self):
+                  main_box = toga.Box(style=Pack(direction=COLUMN, padding=20))
+                  title = toga.Label("Melodies Antivirus", style=Pack(padding=(10, 0), font_size=22, font_weight="bold"))
+                  self.status = toga.Label("Нажмите кнопку для проверки загрузок", style=Pack(padding=(10, 0), font_size=14))
+                  btn = toga.Button("Проверить загрузки", on_press=self.scan_downloads, style=Pack(padding=15, font_size=16))
+                  main_box.add(title)
+                  main_box.add(self.status)
+                  main_box.add(btn)
+                  self.main_window = toga.MainWindow(title=self.formal_name)
+                  self.main_window.content = main_box
+                  self.main_window.show()
+
+              def get_sha256(self, path):
+                  sha = hashlib.sha256()
+                  try:
+                      with open(path, "rb") as f:
+                          for chunk in iter(lambda: f.read(4096), b""):
+                              sha.update(chunk)
+                      return sha.hexdigest().lower()
+                  except Exception:
+                      return None
+
+              def scan_downloads(self, widget):
+                  download_path = "/storage/emulated/0/Download"
+                  scanned, threats = 0, 0
+                  found_msg = ""
+                  if os.path.exists(download_path):
+                      for r, _, files in os.walk(download_path):
+                          for f in files:
+                              scanned += 1
+                              h = self.get_sha256(os.path.join(r, f))
+                              if h in LOCAL_VIRUS_DB:
+                                  threats += 1
+                                  found_msg += f"\n{f}: {LOCAL_VIRUS_DB[h]}"
+                  self.status.text = f"Проверено файлов: {scanned}\nНайдено угроз: {threats}"
+                  if threats > 0:
+                      self.main_window.info_dialog("ВНИМАНИЕ! Замечен вирус!", f"Обнаружены угрозы:{found_msg}")
+                  else:
+                      self.main_window.info_dialog("Melodies Antivirus", f"Угроз не найдено (проверено: {scanned})")
+
+          def main():
+              return MelodiesAntivirus()
+          EOF
+
+          cd melodies_app
+          briefcase create android --no-input
+          briefcase build android --no-input
+          briefcase package android -p apk --no-input
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: melodies-apk
-          path: bin/*.apk
+          path: melodies_app/dist/*.apk
