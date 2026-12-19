@@ -10,12 +10,12 @@ jobs:
       - name: Build APK
         run: |
           if [ -d "/home/user/.buildozer" ]; then ln -sfn /home/user/.buildozer /github/home/.buildozer; fi
-          sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True\nandroid.api = 33\nandroid.minapi = 21/' buildozer.spec
+          sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True\nandroid.api = 35\nandroid.minapi = 21/' buildozer.spec
           sed -i 's/warn_on_root = 1/warn_on_root = 0/' buildozer.spec
           mkdir -p /github/home/.buildozer/android/platform
-          echo "y" | buildozer android debug || true
-          yes | /github/home/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --sdk_root=/github/home/.buildozer/android/platform/android-sdk "build-tools;33.0.2" "platforms;android-33"
-          echo "y" | buildozer android debug
+          echo "y" | buildozer android debug > build.log 2>&1 || true
+          yes | /github/home/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --sdk_root=/github/home/.buildozer/android/platform/android-sdk "build-tools;35.0.0" "platforms;android-35"
+          (echo "y" | buildozer android debug > build.log 2>&1) || (tail -n 40 build.log; exit 1)
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
