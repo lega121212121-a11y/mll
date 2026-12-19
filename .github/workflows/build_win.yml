@@ -1,0 +1,158 @@
+name: Build Windows EXE
+on: [push]
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Create Windows App
+        run: |
+          @'
+          import os, time, hashlib, threading
+          import tkinter as tk
+          from tkinter import filedialog, messagebox
+          from watchdog.observers import Observer
+          from watchdog.events import FileSystemEventHandler
+
+          APP_NAME = "Melodies Antivirus"
+          DOWNLOADS_DIR = os.path.join(os.path.expanduser("~"), "Downloads")
+          QUARANTINE_DIR = os.path.join(os.path.expanduser("~"), ".melodies_quarantine")
+          os.makedirs(QUARANTINE_DIR, exist_ok=True)
+
+          LOCAL_VIRUS_DB = {
+              "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f": "EICAR-Test-File (Тестовый вирус)",
+              "131f95c51cc819465fa1797f6ccacf9d494aaaff46fa3eac73ae63ffbdfd8267": "EICAR-Test-File-Alternative"
+          }
+
+          def get_sha256(file_path):
+              sha256 = hashlib.sha256()
+              try:
+                  with open(file_path, "rb") as f:
+                      for chunk in iter(lambda: f.read(4096), b""):
+                          sha256.update(chunk)
+                  return sha256.hexdigest().lower()
+              except Exception:
+                  return None
+
+          def show_alert(virus_name, filename):
+              r = tk.Tk()
+              r.withdraw()
+              r.attributes("-topmost", True)
+              messagebox.showerror(f"{APP_NAME} — Обнаружен вирус!", f"ВНИМАНИЕ! Замечена угроза!\n\nФайл: {filename}\nВирус: {virus_name}\n\nФайл перемещен в карантин.")
+              r.destroy()
+
+          def check_single_file(file_path):
+              if not os.path.isfile(file_path): return None
+              filename = os.path.basename(file_path)
+              if filename.endswith((".crdownload", ".part", ".tmp")): return None
+              virus_name = LOCAL_VIRUS_DB.get(get_sha256(file_path))
+              if virus_name:
+                  try:
+                      os.rename(file_path, os.path.join(QUARANTINE_DIR, f"{int(time.time())}_{filename}.locked"))
+                      threading.Thread(target=show_alert, args=(virus_name, filename), daemon=True).start()
+                      return virus_name
+                  except Exception: pass
+              return None
+
+          class DownloadHandler(FileSystemEventHandler):
+              def on_created(self, e):
+                  if not e.is_directory: time.sleep(0.6); check_single_file(e.src_path)
+              def on_moved(self, e):
+                  if not e.is_directory: time.sleep(0.6); check_single_file(e.dest_path)
+
+          class MelodiesWinApp:
+              def __init__(self, root):
+                  self.root = root
+                  self.root.title("Melodies Antivirus for Windows")
+                  self.root.geometry("600x420")
+                  self.root.resizable(False, False)
+                  self.root.configure(bg="#0f172a")
+                  self.observer = None
+
+                  header = tk.Frame(root, bg="#1e293b", height=65)
+                  header.pack(fill="x")
+                  header.pack_propagate(False)
+                  tk.Label(header, text="🛡  Melodies Antivirus", font=("Segoe UI", 15, "bold"), bg="#1e293b", fg="#38bdf8").pack(side="left", padx=20)
+                  tk.Label(header, text="Windows Edition", font=("Segoe UI", 10), bg="#1e293b", fg="#94a3b8").pack(side="right", padx=20)
+
+                  sf = tk.Frame(root, bg="#1e293b", highlightthickness=1, highlightbackground="#334155")
+                  sf.pack(fill="x", padx=20, pady=15)
+                  self.status_label = tk.Label(sf, text="", font=("Segoe UI", 11, "bold"), bg="#1e293b")
+                  self.status_label.pack(side="left", padx=15, pady=15)
+                  self.toggle_btn = tk.Button(sf, text="", font=("Segoe UI", 10, "bold"), bd=0, padx=14, pady=6, command=self.toggle_protection)
+                  self.toggle_btn.pack(side="right", padx=15, pady=12)
+
+                  bf = tk.Frame(root, bg="#0f172a")
+                  bf.pack(fill="x", padx=20, pady=5)
+                  s = {"font": ("Segoe UI", 10, "bold"), "bg": "#2563eb", "fg": "white", "bd": 0, "pady": 12}
+                  tk.Button(bf, text="🔍 Проверить файл", command=self.scan_file_ui, **s).pack(side="left", expand=True, fill="x", padx=(0, 6))
+                  tk.Button(bf, text="📁 Проверить папку", command=self.scan_folder_ui, **s).pack(side="left", expand=True, fill="x", padx=6)
+                  tk.Button(bf, text="☣ Карантин", command=self.open_quarantine_ui, font=("Segoe UI", 10, "bold"), bg="#334155", fg="white", bd=0, pady=12).pack(side="left", expand=True, fill="x", padx=(6, 0))
+
+                  self.log_box = tk.Text(root, height=10, bg="#1e293b", fg="#e2e8f0", font=("Consolas", 9), bd=0, padx=10, pady=10, state="disabled")
+                  self.log_box.pack(fill="both", expand=True, padx=20, pady=15)
+                  self.start_protection()
+
+              def log(self, text):
+                  self.log_box.configure(state="normal")
+                  self.log_box.insert("end", f"[{time.strftime('%H:%M:%S')}] {text}\n")
+                  self.log_box.see("end")
+                  self.log_box.configure(state="disabled")
+
+              def start_protection(self):
+                  if not self.observer:
+                      self.observer = Observer()
+                      self.observer.schedule(DownloadHandler(), DOWNLOADS_DIR, recursive=False)
+                      self.observer.start()
+                  self.status_label.config(text="● Защита загрузок: ВКЛЮЧЕНА", fg="#4ade80")
+                  self.toggle_btn.config(text="Выключить", bg="#dc2626", fg="white")
+                  self.log(f"Мониторинг папки: {DOWNLOADS_DIR}")
+
+              def toggle_protection(self):
+                  if self.observer:
+                      self.observer.stop(); self.observer.join(); self.observer = None
+                      self.status_label.config(text="● Защита загрузок: ВЫКЛЮЧЕНА", fg="#f87171")
+                      self.toggle_btn.config(text="Включить", bg="#16a34a", fg="white")
+                      self.log("Мониторинг остановлен.")
+                  else: self.start_protection()
+
+              def scan_file_ui(self):
+                  p = filedialog.askopenfilename(title="Выберите файл")
+                  if p:
+                      t = check_single_file(p)
+                      if t: self.log(f"УГРОЗА: {t}")
+                      else: self.log(f"OK: {os.path.basename(p)}"); messagebox.showinfo(APP_NAME, "Файл безопасен!")
+
+              def scan_folder_ui(self):
+                  f = filedialog.askdirectory(title="Выберите папку")
+                  if f: self.log(f"Сканирование: {f}"); threading.Thread(target=self._w, args=(f,), daemon=True).start()
+
+              def _w(self, folder):
+                  sc, th = 0, 0
+                  for r, _, files in os.walk(folder):
+                      for f in files:
+                          sc += 1
+                          if check_single_file(os.path.join(r, f)): th += 1
+                  self.root.after(0, self.log, f"Готово. Проверено: {sc}, угроз: {th}")
+
+              def open_quarantine_ui(self):
+                  q = tk.Toplevel(self.root); q.title("Карантин Melodies"); q.geometry("450x300"); q.configure(bg="#0f172a")
+                  lb = tk.Listbox(q, bg="#1e293b", fg="#f87171", font=("Consolas", 10), bd=0)
+                  lb.pack(fill="both", expand=True, padx=15, pady=15)
+                  for i in os.listdir(QUARANTINE_DIR): lb.insert("end", i)
+
+          if __name__ == "__main__":
+              root = tk.Tk(); MelodiesWinApp(root); root.mainloop()
+          '@ | Out-File -FilePath melodies_win.py -Encoding utf8
+      - name: Build EXE
+        run: |
+          pip install watchdog pyinstaller
+          pyinstaller --onefile --windowed --name "MelodiesAntivirus" melodies_win.py
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: melodies-windows-exe
+          path: dist/MelodiesAntivirus.exe
