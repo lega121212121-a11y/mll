@@ -17,7 +17,7 @@ jobs:
           pip install buildozer cython==0.29.36 setuptools==69.5.1 wheel packaging
       - name: Build APK
         run: |
-          sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True\nandroid.api = 33\nandroid.minapi = 21\nandroid.ndk = 25b\nandroid.sdk_path = \/usr\/local\/lib\/android\/sdk/' buildozer.spec
+          sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True\nandroid.skip_update = True\nandroid.api = 33\nandroid.minapi = 21\nandroid.ndk = 25b\nandroid.sdk_path = \/usr\/local\/lib\/android\/sdk/' buildozer.spec
           buildozer -v android debug
       - name: Upload APK
         uses: actions/upload-artifact@v4
