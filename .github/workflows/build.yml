@@ -12,7 +12,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y openjdk-17-jdk
-          pip install briefcase
+          pip install briefcase==0.3.19
       - name: Create and Build Android App
         run: |
           mkdir -p melodies_app/src/melodies_app
@@ -109,3 +109,4 @@ jobs:
         with:
           name: melodies-apk
           path: melodies_app/dist/*.apk
+
