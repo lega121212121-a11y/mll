@@ -10,7 +10,8 @@ jobs:
       - name: Build APK
         run: |
           sed -i 's/\[app\]/[app]\nandroid.accept_sdk_license = True/' buildozer.spec
-          buildozer -v android debug
+          sed -i 's/warn_on_root = 1/warn_on_root = 0/' buildozer.spec
+          echo "y" | buildozer -v android debug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
